@@ -6,10 +6,10 @@ import streamlit.components.v1 as components
 import time
 
 # --- 1. 初始化与页面配置 ---
-st.set_page_config(page_title="智护系统 - 工业级双端联动版", layout="wide")
+st.set_page_config(page_title="智护系统", layout="wide")
 
 
-# 将勾选逻辑独立为回调函数，避免页面渲染被强行中断
+# 回调函数：任务完成
 def mark_task_done(task_id):
     for t in st.session_state.todo_list:
         if t['id'] == task_id:
@@ -17,38 +17,126 @@ def mark_task_done(task_id):
             break
 
 
-# 状态初始化（新增高频响应状态机）
+# 核心修复：通过回调函数安全重置状态，避免组件实例化后强行修改引发报错
+def cancel_sos():
+    st.session_state.sos_status = 'cancelled'
+    st.session_state.sos_check_v8 = False
+
+
+def trigger_toggled():
+    if st.session_state.sos_check_v8:
+        st.session_state.sos_status = 'counting'
+        st.session_state.sos_start_time = time.time()
+    else:
+        st.session_state.sos_status = 'idle'
+
+
+# 状态初始化
 if 'task_counter' not in st.session_state: st.session_state.task_counter = 10000
 if 'todo_list' not in st.session_state:
     st.session_state.todo_list = [
-        {"id": 1, "content": "💊 09:00 记得服药", "done": False},
-        {"id": 2, "content": "🚶 10:30 楼下散步", "done": False}
+        {"id": 1, "content": "09:00 记得服药", "done": False},
+        {"id": 2, "content": "10:30 楼下散步", "done": False}
     ]
-if 'sos_status' not in st.session_state: st.session_state.sos_status = 'idle'  # idle, counting, alerted, cancelled
+if 'sos_status' not in st.session_state: st.session_state.sos_status = 'idle'
 if 'sos_start_time' not in st.session_state: st.session_state.sos_start_time = 0
 if 'last_scenario' not in st.session_state: st.session_state.last_scenario = None
 if 'cached_chart_data' not in st.session_state: st.session_state.cached_chart_data = None
+# 确保 toggle 开关有初始状态
+if 'sos_check_v8' not in st.session_state: st.session_state.sos_check_v8 = False
 
-# --- 2. 界面样式 (保持原样) ---
+# --- 2. 界面样式 (高级简约风重构) ---
 st.markdown("""
     <style>
-    .app-container { border: 3px solid #ddd; padding: 25px; border-radius: 40px; background: rgba(255,255,255,0.05); margin-bottom: 50px; position: relative; }
-    .id-tag { background: #2E86C1; color: white; padding: 6px 25px; border-radius: 20px; font-weight: bold; margin-bottom: 20px; display: inline-block; font-size: 14px; }
-    .elder-tag { background: #E67E22; }
-    .task-done-text { text-decoration: line-through; color: #888 !important; opacity: 0.6; font-size: 20px; }
-    .task-active-text { font-size: 20px; font-weight: 500; }
-    .stMetric { background-color: rgba(255, 255, 255, 0.8); padding: 15px; border-radius: 15px; border: 1px solid #eee; }
-    @media (prefers-color-scheme: dark) {
-        .stMetric { background-color: rgba(40, 40, 40, 0.9) !important; color: white !important; border: 1px solid #444 !important; }
-        .app-container { border-color: #444; }
+    /* 侧边栏艺术字 Logo */
+    .brand-logo {
+        text-align: center;
+        margin: 10px 0 50px 0;
     }
+    .brand-title {
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+        font-size: 56px;
+        font-weight: 800;
+        color: #111;
+        letter-spacing: 16px;
+        margin-left: 16px; /* 补偿字距导致的偏移 */
+        line-height: 1.1;
+    }
+    .brand-subtitle {
+        font-family: "SF Pro Display", -apple-system, sans-serif;
+        font-size: 11px;
+        color: #888;
+        letter-spacing: 5px;
+        text-transform: uppercase;
+        margin-top: 4px;
+    }
+
+    /* 主容器：弥散阴影和柔和圆角 */
+    .app-container { 
+        padding: 35px 30px; 
+        border-radius: 24px; 
+        background: #ffffff; 
+        margin-bottom: 40px; 
+        box-shadow: 0 8px 30px rgba(0,0,0,0.03);
+        border: 1px solid #f1f1f1;
+    }
+
+    /* 标签组：低饱和度、胶囊形状 */
+    .id-tag { 
+        background: #f0f4f8; 
+        color: #334155; 
+        padding: 6px 18px; 
+        border-radius: 30px; 
+        font-weight: 600; 
+        margin-bottom: 24px; 
+        display: inline-block; 
+        font-size: 14px; 
+        letter-spacing: 0.5px;
+    }
+    .elder-tag { background: #fff7ed; color: #c2410c; }
+
+    .task-done-text { text-decoration: line-through; color: #a1a1aa !important; font-size: 18px; }
+    .task-active-text { font-size: 18px; font-weight: 500; color: #1e293b; }
+
+    /* 卡片式指标数据 */
+    .stMetric { background-color: #f8fafc; padding: 15px 20px; border-radius: 16px; border: 1px solid #f1f5f9; }
+
+    /* AI 报告专属样式 */
+    .ai-report-box { background: #f8fafc; padding: 25px; border-radius: 16px; border: 1px solid #e2e8f0; margin-top: 15px; }
+    .ai-report-title { margin-top: 0; color: #0f172a; font-size: 18px; font-weight: 600; margin-bottom: 8px;}
+    .ai-report-meta { color: #64748b; font-size: 13px; margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;}
+    .ai-report-list { color: #334155; font-size: 14px; line-height: 1.8; padding-left: 20px; margin-bottom: 0;}
+
+    /* 深色模式适配 */
+    @media (prefers-color-scheme: dark) {
+        .brand-title { color: #f8fafc; } /* 黑底白字保持对比度 */
+        .app-container { background: #1a1a1a; border: 1px solid #2d2d2d; box-shadow: 0 8px 30px rgba(0,0,0,0.2); }
+        .id-tag { background: #2d3748; color: #e2e8f0; }
+        .elder-tag { background: #4a3018; color: #fbd38d; }
+        .stMetric { background-color: #252525 !important; border-color: #333 !important; }
+        .task-active-text { color: #e2e8f0; }
+        .ai-report-box { background: #252525; border-color: #333; }
+        .ai-report-title { color: #f8fafc; }
+        .ai-report-meta { color: #94a3b8; border-color: #333; }
+        .ai-report-list { color: #cbd5e1; }
+    }
+
     [data-testid="stForm"] { border: none; padding: 0; }
+    .st-emotion-cache-1ebyn3l { display: none; }
     </style>
     """, unsafe_allow_html=True)
 
 # --- 3. 侧边栏 ---
 with st.sidebar:
-    st.header("⚙️ 开发者控制台")
+    # 增加高级简约的系统 Logo
+    st.markdown("""
+        <div class="brand-logo">
+            <div class="brand-title">智护</div>
+            <div class="brand-subtitle">Smart Care System</div>
+        </div>
+    """, unsafe_allow_html=True)
+
+    st.header("开发者控制台")
     scenario = st.selectbox("核心场景模拟", ["正常守护中", "疑似跌倒", "静默异常"])
     battery = st.slider("老人手机电量 (%)", 0, 100, 85)
 
@@ -65,75 +153,89 @@ if scenario != st.session_state.last_scenario:
 # 【上页面：亲属监控端】
 # =================================================================
 st.markdown('<div class="app-container">', unsafe_allow_html=True)
-st.markdown('<span class="id-tag">📱 亲属监控端 (子女/护理人员)</span>', unsafe_allow_html=True)
+st.markdown('<span class="id-tag">亲属监控端 (子女/护理人员)</span>', unsafe_allow_html=True)
 
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("今日活跃", "6.5h", "正常")
+m1.metric("今日活跃", "6.5 h", "正常")
 m2.metric("作息规律", "94%", "+2%")
-m3.metric("最后活跃", "1min前")
+m3.metric("最后活跃", "1 min 前")
 m4.metric("手机电量", f"{battery}%")
 
 st.divider()
 col_rel_left, col_rel_right = st.columns([1.2, 0.8])
 
 with col_rel_left:
-    st.subheader("📊 24h 行为特征分析")
+    st.subheader("24h 行为特征分析")
     fig = go.Figure(go.Scatter(x=[f"{i}:00" for i in range(24)], y=st.session_state.cached_chart_data, fill='tozeroy',
-                               line=dict(color='#2E86C1')))
+                               line=dict(color='#3b82f6')))
     fig.update_layout(height=350, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor='rgba(0,0,0,0)',
                       plot_bgcolor='rgba(0,0,0,0)')
     st.plotly_chart(fig, use_container_width=True)
 
 with col_rel_right:
-    st.subheader("📋 待办实时看板")
-
-    with st.form("rel_form_v5", clear_on_submit=True):
-        rel_in = st.text_input("➕ 远程新增提醒", placeholder="输入并回车...")
+    st.subheader("待办实时看板")
+    with st.form("rel_form_v8", clear_on_submit=True):
+        rel_in = st.text_input("远程新增提醒", placeholder="输入并回车...")
         if st.form_submit_button("发送"):
             if rel_in.strip():
                 st.session_state.task_counter += 1
                 st.session_state.todo_list.append(
-                    {"id": st.session_state.task_counter, "content": f"📢 子女提醒：{rel_in}", "done": False})
+                    {"id": st.session_state.task_counter, "content": f"子女提醒：{rel_in}", "done": False})
                 st.rerun()
-
     for task in st.session_state.todo_list:
-        icon = "✅" if task['done'] else "⏳"
-        st.write(f"{icon} {task['content']}")
+        icon = "✓" if task['done'] else "○"
+        color = "#a1a1aa" if task['done'] else "#334155"
+        st.markdown(f"<span style='color:{color}; font-size:16px;'>{icon} {task['content']}</span>",
+                    unsafe_allow_html=True)
 
 st.divider()
 cl1, cl2 = st.columns(2)
 with cl1:
-    st.subheader("🔔 响应闭环演示")
+    st.subheader("响应闭环演示")
     if scenario != "正常守护中":
-        st.error(f"🚨 监测到异常：{scenario}")
-        with st.expander("查看 AI 核实日志", expanded=True):
+        st.error(f"监测到异常：{scenario}")
+        with st.expander("查看核实日志", expanded=True):
             st.write("1. 推送一级预警通知")
             with st.chat_message("assistant"): st.write("您好，请问您安全吗？")
-            with st.chat_message("user"): st.write("(语音回传): '没事。'")
+            with st.chat_message("user"): st.write("(语音回传): 没事。")
     else:
-        st.success("✨ 系统运行良好。")
+        st.success("系统运行良好")
 
 with cl2:
-    st.subheader("📅 AI 健康报告")
-    if st.button("🚀 生成周报", use_container_width=True, key="btn_report_v5"):
-        time.sleep(0.5);
-        st.info("周报：正常。")
+    st.subheader("健康周报")
+    # 核心升级：正式的多维度 AI 健康周报
+    if st.button("生成深度分析报告", use_container_width=True, key="btn_report_v8"):
+        with st.spinner("AI 模型正在萃取多维健康特征..."):
+            time.sleep(1.5)  # 模拟真实大模型的运算时间感
+        st.markdown("""
+        <div class="ai-report-box">
+            <div class="ai-report-title">AI 综合健康简报</div>
+            <div class="ai-report-meta">分析周期：近 7 天 | 综合风险评级：<b>低风险 (A)</b></div>
+            <ul class="ai-report-list">
+                <li><b>行为特征：</b> 每日平均活动时长 6.2 小时，步态平稳度 94%，未见明显异常停留或跌倒倾向。</li>
+                <li><b>作息睡眠：</b> 睡眠节律评分 91/100，深睡比例达标。夜间起夜平均 1.2 次，属正常生理范围。</li>
+                <li><b>任务依从：</b> 用药及日常提醒完成率 100%，自我管理意识良好。</li>
+                <li><b>系统干预建议：</b> 各项指标平稳。建议本周末可增加 30 分钟户外日照时间，有助于维持优良的血清素水平。</li>
+            </ul>
+        </div>
+        """, unsafe_allow_html=True)
+
 st.markdown('</div>', unsafe_allow_html=True)
 
-st.markdown("<div style='text-align:center; padding: 10px;'><h2 style='color:#888;'>⬇️ 老人生活端页面 ⬇️</h2></div>",
-            unsafe_allow_html=True)
+st.markdown(
+    "<div style='text-align:center; padding: 20px 0;'><p style='color:#cbd5e1; font-size:14px; letter-spacing: 2px;'>— 物理设备界线 —</p></div>",
+    unsafe_allow_html=True)
 
 # =================================================================
 # 【下页面：老人生活端】
 # =================================================================
 st.markdown('<div class="app-container">', unsafe_allow_html=True)
-st.markdown('<span class="id-tag elder-tag">👴 老人生活端 (极简版)</span>', unsafe_allow_html=True)
+st.markdown('<span class="id-tag elder-tag">老人生活端 (极简模式)</span>', unsafe_allow_html=True)
 
 col_e_left, col_e_right = st.columns([1, 1])
 
 with col_e_left:
-    st.subheader("📅 今日记事提醒")
-
+    st.subheader("今日记事提醒")
     with st.container():
         for t in st.session_state.todo_list:
             c1, c2 = st.columns([0.85, 0.15])
@@ -141,68 +243,70 @@ with col_e_left:
                 style = "task-done-text" if t['done'] else "task-active-text"
                 st.markdown(f"<p class='{style}'>{t['content']}</p>", unsafe_allow_html=True)
             with c2:
-                st.checkbox("", key=f"c_v5_{t['id']}", value=t['done'], disabled=t['done'], on_change=mark_task_done,
+                st.checkbox("", key=f"c_v8_{t['id']}", value=t['done'], disabled=t['done'], on_change=mark_task_done,
                             args=(t['id'],))
 
     st.divider()
-    st.write("**✍️ 自己记点事：**")
-
-    with st.form("e_form_v5_1", clear_on_submit=True):
-        e_in_1 = st.text_input("记事本 1", placeholder="点击输入...")
+    st.write("自己记点事：")
+    with st.form("e_form_v8_1", clear_on_submit=True):
+        e_in_1 = st.text_input("记事本 1", placeholder="点击输入...", label_visibility="collapsed")
         if st.form_submit_button("保存"):
             if e_in_1.strip():
                 st.session_state.task_counter += 1
                 st.session_state.todo_list.append(
-                    {"id": st.session_state.task_counter, "content": f"📝 老人自记：{e_in_1}", "done": False})
-                st.rerun()
-
-    with st.form("e_form_v5_2", clear_on_submit=True):
-        e_in_2 = st.text_input("记事本 2", placeholder="点击输入...")
-        if st.form_submit_button("保存"):
-            if e_in_2.strip():
-                st.session_state.task_counter += 1
-                st.session_state.todo_list.append(
-                    {"id": st.session_state.task_counter, "content": f"📝 老人自记：{e_in_2}", "done": False})
+                    {"id": st.session_state.task_counter, "content": f"个人记录：{e_in_1}", "done": False})
                 st.rerun()
 
 with col_e_right:
-    st.subheader("🆘 紧急求助 (长按 3 秒)")
-    # 【修复重点 1】：JS跨域自动触发联动开关
+    st.subheader("紧急求助 (长按)")
+
     sos_js = """
-    <div style="text-align: center;"><button id="sos-btn" style="background: #ff3333; color: white; width: 100%; height: 420px; font-size: 80px; font-weight: bold; border-radius: 40px; border: 10px solid #fff; box-shadow: 0 15px 30px rgba(255,51,51,0.4); cursor: pointer; outline: none;">按住<br>SOS</button></div>
+    <div style="text-align: center;">
+        <button id="sos-btn" style="
+            background: linear-gradient(145deg, #ef4444, #dc2626);
+            color: white;
+            width: 100%;
+            height: 420px;
+            font-size: 64px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-weight: 500;
+            letter-spacing: 2px;
+            border-radius: 36px;
+            border: none;
+            box-shadow: 0 15px 35px rgba(239, 68, 68, 0.25);
+            cursor: pointer;
+            outline: none;
+            transition: all 0.2s ease;
+        ">SOS</button>
+    </div>
     <script>
         let t; const btn = document.getElementById('sos-btn');
         function start() { 
+            btn.style.transform = 'scale(0.97)';
+            btn.style.boxShadow = '0 5px 15px rgba(239, 68, 68, 0.4)';
             t = setTimeout(() => { 
                 btn.innerHTML = "已触发"; 
-                // 搜索父级框架并自动点击我们预设的触发开关
                 const pTags = window.parent.document.querySelectorAll("p");
                 for (let p of pTags) {
-                    if (p.innerText.includes("模拟触发报警")) { p.click(); break; }
+                    if (p.innerText.includes("演示：模拟触发报警")) { p.click(); break; }
                 }
-                setTimeout(() => { btn.innerHTML = "按住<br>SOS"; }, 6000); // 结束后重置样式
+                setTimeout(() => { btn.innerHTML = "SOS"; }, 6000);
             }, 3000); 
         }
-        function end() { clearTimeout(t); if(btn.innerText !== "已触发") btn.innerHTML = "按住<br>SOS"; }
+        function end() { 
+            clearTimeout(t); 
+            btn.style.transform = 'scale(1)';
+            btn.style.boxShadow = '0 15px 35px rgba(239, 68, 68, 0.25)';
+            if(btn.innerText !== "已触发") btn.innerHTML = "SOS"; 
+        }
         btn.addEventListener('mousedown', start); btn.addEventListener('mouseup', end);
         btn.addEventListener('touchstart', (e) => { e.preventDefault(); start(); }); btn.addEventListener('touchend', end);
     </script>
     """
     components.html(sos_js, height=480)
 
+    st.checkbox("演示：模拟触发报警", key="sos_check_v8", on_change=trigger_toggled)
 
-    # 隐藏的回调开关：用于衔接JS与Python的高频状态机
-    def trigger_toggled():
-        if st.session_state.sos_check_v5:
-            st.session_state.sos_status = 'counting'
-            st.session_state.sos_start_time = time.time()
-        else:
-            st.session_state.sos_status = 'idle'
-
-
-    st.checkbox("📡 演示：模拟触发报警", key="sos_check_v5", on_change=trigger_toggled)
-
-    # 【修复重点 2】：高频状态轮询，取消响应快如闪电
     m_a = st.empty()
     b_a = st.empty()
 
@@ -211,20 +315,19 @@ with col_e_right:
         remaining = 5 - int(elapsed)
 
         if remaining > 0:
-            m_a.error(f"🚨 SOS 已触发！{remaining} 秒后将正式报警...")
-            if b_a.button("🔴 取消报警", key="cancel_v5"):
-                st.session_state.sos_status = 'cancelled'
-                st.session_state.sos_check_v5 = False  # 重置开关
+            m_a.error(f"SOS 已触发！{remaining} 秒后将正式报警...")
+            b_a.button("取消报警", key="btn_cancel_v8", on_click=cancel_sos)
+
+            time.sleep(0.1)
+            if st.session_state.sos_status == 'counting':
                 st.rerun()
-            time.sleep(0.2)  # 高频0.2秒轮询，取代之前的阻塞1秒
-            st.rerun()
         else:
             st.session_state.sos_status = 'alerted'
             st.rerun()
 
     elif st.session_state.sos_status == 'alerted':
-        m_a.warning("🆘 救援已启动")
+        m_a.warning("救援已启动")
     elif st.session_state.sos_status == 'cancelled':
-        m_a.success("✅ 已撤回")
+        m_a.success("报警已撤回")
 
 st.markdown('</div>', unsafe_allow_html=True)
